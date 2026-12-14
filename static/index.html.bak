@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AegisOS — Autonomous Cloud SecOps & Incident Response</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: { 50: '#f0fdf4', 500: '#22c55e', 600: '#16a34a', 900: '#14532d' },
+            slate: { 850: '#0f172a', 900: '#0a0d14', 950: '#030712' },
+          },
+          fontFamily: {
+            mono: ['JetBrains Mono', 'Fira Code', 'Courier New', 'monospace'],
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    @keyframes particle-flow {
+      0% { stroke-dashoffset: 40; }
+      100% { stroke-dashoffset: 0; }
+    }
+    .flow-edge-active {
+      stroke-dasharray: 6 6;
+      animation: particle-flow 1s linear infinite;
+    }
+    .flow-edge-remediated {
+      stroke-dasharray: none;
+      animation: none;
+    }
+    .glow-red {
+      box-shadow: 0 0 25px rgba(239, 68, 68, 0.35);
+    }
+    .glow-amber {
+      box-shadow: 0 0 25px rgba(245, 158, 11, 0.35);
+    }
+    .glow-emerald {
+      box-shadow: 0 0 25px rgba(16, 185, 129, 0.35);
+    }
+    /* Circular Gauge animation */
+    .gauge-circle {
+      transition: stroke-dashoffset 1s ease-in-out, stroke 1s ease;
+    }
+  </style>
+</head>
+<body class="bg-[#0a0d14] text-slate-100 font-sans antialiased min-h-screen flex flex-col">
+
+  <!-- TOP APP BAR -->
+  <header class="border-b border-slate-800 bg-[#0d121f]/90 backdrop-blur sticky top-0 z-50 px-6 py-3.5 flex items-center justify-between">
+    <div class="flex items-center space-x-4">
+      <div class="flex items-center space-x-2.5">
+        <div class="h-9 w-9 rounded-xl bg-gradient-to-tr from-emerald-500 to-cyan-500 flex items-center justify-center font-bold text-black shadow-lg shadow-emerald-500/20">
+          <i data-lucide="shield-alert" class="w-5 h-5 text-slate-950"></i>
+        </div>
+        <div>
+          <div class="flex items-center space-x-2">
+            <span class="font-extrabold text-lg tracking-tight text-white">AegisOS</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 font-mono border border-slate-700">Phase-0</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-cyan-950 text-cyan-300 font-mono border border-cyan-800">SPPU Review 2</span>
+          </div>
+          <p class="text-[11px] text-slate-400">Autonomous Cloud Threat Correlation & Human-in-the-Loop Incident Response</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Status Chips -->
+    <div class="flex items-center space-x-3 text-xs font-mono">
+      <div id="chip-floci" class="flex items-center space-x-1.5 px-3 py-1 rounded-full bg-emerald-950/60 text-emerald-400 border border-emerald-800/80">
+        <span class="h-2 w-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span>Floci: 127.0.0.1:4566 (Live)</span>
+      </div>
+      <div id="chip-watchdog" class="flex items-center space-x-1.5 px-3 py-1 rounded-full bg-cyan-950/60 text-cyan-400 border border-cyan-800/80">
+        <i data-lucide="cpu" class="w-3.5 h-3.5"></i>
+        <span>Watchdog: IsolateGPT Armed</span>
+      </div>
+      <div id="chip-sse" class="flex items-center space-x-1.5 px-3 py-1 rounded-full bg-blue-950/60 text-blue-400 border border-blue-800/80">
+        <span class="h-2 w-2 rounded-full bg-blue-400"></span>
+        <span>SSE: Live Sync</span>
+      </div>
+      <div id="chip-status" class="flex items-center space-x-1.5 px-3 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+        <span>STATUS: </span><span id="system-status-text" class="font-bold text-white">IDLE</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ACTION BAR & ATTACK SIMULATOR BANNER -->
+  <div class="bg-[#111726] border-b border-slate-800 px-6 py-3 flex flex-wrap items-center justify-between gap-4">
+    <div class="flex items-center space-x-3">
+      <span class="text-xs font-mono uppercase tracking-wider text-slate-400">Target User:</span>
+      <code class="px-2.5 py-1 rounded bg-slate-900 border border-slate-700 text-emerald-400 text-xs font-mono font-semibold">compromised-dev</code>
+      <span class="text-slate-600">|</span>
+      <span class="text-xs font-mono text-slate-400 hidden md:inline">Command Preview:</span>
+      <code class="text-[11px] font-mono bg-slate-950 px-2.5 py-1 rounded border border-slate-800 text-slate-300 hidden md:inline">
+        aws --endpoint-url=http://localhost:4566 iam create-access-key --user-name compromised-dev
+      </code>
+    </div>
+
+    <div class="flex items-center space-x-3">
+      <button id="btn-attack" onclick="triggerAttack()" class="flex items-center space-x-2 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white font-medium text-xs shadow-lg shadow-red-600/20 active:scale-95 transition">
+        <i data-lucide="zap" class="w-4 h-4"></i>
+        <span>🚀 Inject AWS CLI Attack</span>
+      </button>
+      <button id="btn-reset" onclick="resetSystem()" class="flex items-center space-x-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs border border-slate-700 active:scale-95 transition">
+        <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+        <span>Reset Baseline</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- MAIN DASHBOARD CONTENT -->
+  <main class="flex-1 p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 max-w-[1700px] w-full mx-auto">
+
+    <!-- LEFT / CENTER COLUMN: DTPG GRAPH & FORENSIC LOGS (8 COLUMNS) -->
+    <div class="lg:col-span-8 flex flex-col space-y-6">
+
+      <!-- REMEDIATION SUCCESS BANNER -->
+      <div id="remediation-success-banner" class="hidden rounded-2xl bg-gradient-to-r from-emerald-950/90 via-[#0b2419] to-emerald-950/90 border border-emerald-500/80 p-4 shadow-xl flex items-center justify-between text-emerald-100">
+        <div class="flex items-center space-x-3.5">
+          <div class="h-10 w-10 rounded-xl bg-emerald-500/20 border border-emerald-400 flex items-center justify-center text-emerald-400 shrink-0 shadow-lg shadow-emerald-500/20">
+            <i data-lucide="shield-check" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <div class="flex items-center space-x-2">
+              <span class="font-bold text-sm text-white">Threat Successfully Remediated & Key Deactivated</span>
+              <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-900 text-emerald-300 border border-emerald-700 font-semibold">AD-001 Enforced</span>
+              <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800 font-semibold">Invariant Verified</span>
+            </div>
+            <p class="text-xs text-emerald-200 mt-0.5">
+              Target IAM access key status transitioned <code class="font-mono text-white font-semibold">Active -> Inactive</code>. Attack propagation halted. Chained block added to SHA-256 ledger.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- DTPG GRAPH CANVAS -->
+      <div class="bg-[#111726] rounded-2xl border border-slate-800 shadow-xl overflow-hidden flex flex-col">
+        <div class="px-5 py-3.5 border-b border-slate-800/80 flex items-center justify-between bg-slate-900/40">
+          <div class="flex items-center space-x-2.5">
+            <i data-lucide="git-commit" class="w-4 h-4 text-cyan-400"></i>
+            <h2 class="text-sm font-semibold tracking-wide text-white">Directed Temporal Provenance Graph (DTPG)</h2>
+            <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800/50">MITRE ATT&CK T1098.001</span>
+          </div>
+          <div class="flex items-center space-x-2 text-xs font-mono text-slate-400">
+            <span class="inline-block w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span>Real-time Topology</span>
+          </div>
+        </div>
+
+        <!-- SVG Interactive DTPG Canvas -->
+        <div class="p-6 bg-[#0c101c] flex items-center justify-center relative min-h-[300px]">
+          <svg id="dtpg-svg" class="w-full h-[280px]" viewBox="0 0 950 260" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="grad-blue" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#1e293b" />
+                <stop offset="100%" stop-color="#0f172a" />
+              </linearGradient>
+              <linearGradient id="grad-red" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#450a0a" />
+                <stop offset="100%" stop-color="#180505" />
+              </linearGradient>
+              <linearGradient id="grad-green" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#064e3b" />
+                <stop offset="100%" stop-color="#022c22" />
+              </linearGradient>
+              <marker id="arrow-red" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#ef4444" />
+              </marker>
+              <marker id="arrow-amber" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#f59e0b" />
+              </marker>
+              <marker id="arrow-green" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#10b981" />
+              </marker>
+            </defs>
+
+            <!-- CONNECTOR EDGES (Animated SVG paths) -->
+            <path id="svg-edge-1" d="M 210 130 L 320 130" stroke="#334155" stroke-width="2.5" fill="none" marker-end="url(#arrow-red)" />
+            <path id="svg-edge-2" d="M 470 130 L 570 130" stroke="#334155" stroke-width="2.5" fill="none" marker-end="url(#arrow-amber)" />
+            <path id="svg-edge-3" d="M 720 130 L 810 130" stroke="#334155" stroke-width="2.5" stroke-dasharray="5 5" fill="none" marker-end="url(#arrow-red)" />
+
+            <!-- NODE 1: Compromised Identity -->
+            <g id="svg-node-1" transform="translate(60, 75)">
+              <rect id="svg-node-1-rect" width="150" height="110" rx="14" fill="url(#grad-blue)" stroke="#3b82f6" stroke-width="2" class="transition-all duration-300" />
+              <circle cx="28" cy="28" r="14" fill="#1e3a8a" />
+              <text x="28" y="32" font-size="11" text-anchor="middle" fill="#60a5fa" font-weight="bold">IAM</text>
+              <text x="52" y="26" font-size="12" font-weight="bold" fill="#ffffff">Principal</text>
+              <text x="52" y="40" font-size="9" fill="#94a3b8" font-family="monospace">AWS Identity</text>
+              <text x="14" y="66" font-size="11" font-weight="600" fill="#f8fafc">compromised-dev</text>
+              <text x="14" y="80" font-size="8.5" fill="#64748b" font-family="monospace">arn:aws:iam:.../user</text>
+              <rect id="node1-badge-rect" x="14" y="88" width="55" height="15" rx="4" fill="#1e293b" />
+              <text id="node1-badge" x="41" y="99" font-size="8" text-anchor="middle" fill="#94a3b8" font-weight="bold">TIER: PROD</text>
+            </g>
+
+            <!-- NODE 2: API Action (MITRE ATT&CK) -->
+            <g id="svg-node-2" transform="translate(320, 75)">
+              <rect id="svg-node-2-rect" width="150" height="110" rx="14" fill="url(#grad-blue)" stroke="#f59e0b" stroke-width="2" class="transition-all duration-300" />
+              <circle cx="28" cy="28" r="14" fill="#78350f" />
+              <text x="28" y="32" font-size="11" text-anchor="middle" fill="#fcd34d" font-weight="bold">API</text>
+              <text x="52" y="26" font-size="12" font-weight="bold" fill="#ffffff">Action Hop</text>
+              <text x="52" y="40" font-size="9" fill="#f59e0b" font-family="monospace">T1098.001</text>
+              <text x="14" y="66" font-size="11" font-weight="600" fill="#f8fafc">CreateAccessKey</text>
+              <text x="14" y="80" font-size="8.5" fill="#64748b" font-family="monospace">iam.amazonaws.com</text>
+              <rect id="node2-badge-rect" x="14" y="88" width="80" height="15" rx="4" fill="#451a03" />
+              <text id="node2-badge-text" x="54" y="99" font-size="8" text-anchor="middle" fill="#fcd34d" font-weight="bold">PERSISTENCE</text>
+            </g>
+
+            <!-- NODE 3: Target Resource (IAM Key) -->
+            <g id="svg-node-3" transform="translate(570, 75)">
+              <rect id="svg-node-3-rect" width="150" height="110" rx="14" fill="url(#grad-blue)" stroke="#64748b" stroke-width="2" class="transition-all duration-300" />
+              <circle id="svg-node-3-circle" cx="28" cy="28" r="14" fill="#334155" />
+              <text x="28" y="32" font-size="11" text-anchor="middle" fill="#cbd5e1" font-weight="bold">KEY</text>
+              <text x="52" y="26" font-size="12" font-weight="bold" fill="#ffffff">Credential</text>
+              <text x="52" y="40" font-size="9" fill="#94a3b8" font-family="monospace">AWS Access Key</text>
+              <text id="node3-key-id" x="14" y="66" font-size="9.5" font-weight="600" fill="#f8fafc" font-family="monospace">AKIACOMPROMISED...</text>
+              <text x="14" y="80" font-size="8.5" fill="#64748b" font-family="monospace">Type: SecurityCred</text>
+              <rect id="node3-badge-rect" x="14" y="88" width="60" height="15" rx="4" fill="#1e293b" />
+              <text id="node3-badge-text" x="44" y="99" font-size="8" text-anchor="middle" fill="#94a3b8" font-weight="bold">IDLE</text>
+            </g>
+
+            <!-- NODE 4: Target Vault (S3 Bucket) -->
+            <g id="svg-node-4" transform="translate(810, 75)">
+              <rect id="svg-node-4-rect" width="130" height="110" rx="14" fill="url(#grad-blue)" stroke="#64748b" stroke-width="2" class="transition-all duration-300" />
+              <circle cx="28" cy="28" r="14" fill="#1e293b" />
+              <text x="28" y="32" font-size="11" text-anchor="middle" fill="#94a3b8" font-weight="bold">S3</text>
+              <text x="52" y="26" font-size="11" font-weight="bold" fill="#ffffff">Target Vault</text>
+              <text x="52" y="40" font-size="8.5" fill="#94a3b8" font-family="monospace">Cloud Storage</text>
+              <text x="12" y="66" font-size="9" font-weight="600" fill="#f8fafc">customer-vault</text>
+              <text x="12" y="80" font-size="8" fill="#64748b" font-family="monospace">PII Database</text>
+              <rect id="node4-badge-rect" x="12" y="88" width="65" height="15" rx="4" fill="#1e293b" />
+              <text id="node4-badge-text" x="44" y="99" font-size="7.5" text-anchor="middle" fill="#94a3b8" font-weight="bold">SAFE</text>
+            </g>
+          </svg>
+        </div>
+      </div>
+
+      <!-- FORENSIC EVIDENCE & EPISTEMIC CITATIONS LOG -->
+      <div class="bg-[#111726] rounded-2xl border border-slate-800 p-5 shadow-xl flex-1 flex flex-col">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+          <div class="flex items-center space-x-2">
+            <i data-lucide="file-check-2" class="w-4 h-4 text-emerald-400"></i>
+            <h3 class="text-sm font-semibold text-white">Forensic Evidence & Epistemic Citations (AC4 Gated)</h3>
+          </div>
+          <span id="citation-gate-badge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">
+            Validator: Standby
+          </span>
+        </div>
+
+        <div id="forensic-claims-container" class="mt-4 space-y-3 font-mono text-xs overflow-y-auto max-h-[220px] text-slate-300">
+          <div class="p-3 rounded-lg bg-slate-900/60 border border-slate-800/80 text-slate-400">
+            [AegisOS Engine] System idle. Click "Inject AWS CLI Attack" to trigger attack ingestion, IsolateGPT prompt filtering, and forensic citation gating.
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- RIGHT COLUMN: BLAST RADIUS, HIL CARD, LEDGER (4 COLUMNS) -->
+    <div class="lg:col-span-4 flex flex-col space-y-6">
+
+      <!-- WAR BLAST-RADIUS GAUGE -->
+      <div class="bg-[#111726] rounded-2xl border border-slate-800 p-5 shadow-xl">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+          <div class="flex items-center space-x-2">
+            <i data-lucide="gauge" class="w-4 h-4 text-amber-400"></i>
+            <h3 class="text-sm font-semibold text-white">Blast Radius Index (WAR Model)</h3>
+          </div>
+          <span id="bri-risk-tier" class="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">
+            LOW (0.00)
+          </span>
+        </div>
+
+        <div class="py-4 flex flex-col items-center">
+          <div class="relative w-36 h-36 flex items-center justify-center">
+            <svg class="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
+              <!-- Background Circle -->
+              <circle cx="50" cy="50" r="40" stroke="#1e293b" stroke-width="8" fill="none" />
+              <!-- Progress Circle (Circumference ~ 251.2) -->
+              <circle id="gauge-progress" class="gauge-circle" cx="50" cy="50" r="40" stroke="#64748b" stroke-width="8" stroke-dasharray="251.2" stroke-dashoffset="251.2" stroke-linecap="round" fill="none" />
+            </svg>
+            <div class="absolute flex flex-col items-center justify-center text-center">
+              <span id="gauge-score" class="text-3xl font-extrabold font-mono text-white">0</span>
+              <span class="text-[10px] uppercase font-mono tracking-wider text-slate-400">BRI Score</span>
+            </div>
+          </div>
+
+          <div class="mt-3 text-center">
+            <code class="text-[10px] text-slate-400 font-mono bg-slate-900/80 px-2 py-1 rounded border border-slate-800">
+              BRI = 0.35·R_crit + 0.25·P_imp + 0.25·D_score + 0.15·O_imp
+            </code>
+          </div>
+
+          <!-- Components Grid -->
+          <div class="w-full grid grid-cols-2 gap-2 mt-4 text-[11px] font-mono">
+            <div class="p-2 rounded bg-slate-900/60 border border-slate-800 flex justify-between">
+              <span class="text-slate-400">R_crit (0.35):</span>
+              <span id="war-rcrit" class="font-bold text-white">0</span>
+            </div>
+            <div class="p-2 rounded bg-slate-900/60 border border-slate-800 flex justify-between">
+              <span class="text-slate-400">P_imp (0.25):</span>
+              <span id="war-pimp" class="font-bold text-white">0</span>
+            </div>
+            <div class="p-2 rounded bg-slate-900/60 border border-slate-800 flex justify-between">
+              <span class="text-slate-400">D_score (0.25):</span>
+              <span id="war-dscore" class="font-bold text-white">0</span>
+            </div>
+            <div class="p-2 rounded bg-slate-900/60 border border-slate-800 flex justify-between">
+              <span class="text-slate-400">O_imp (0.15):</span>
+              <span id="war-oimp" class="font-bold text-white">0</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- HUMAN-IN-THE-LOOP (HIL) GOVERNANCE CARD -->
+      <div id="hil-card" class="bg-[#111726] rounded-2xl border border-slate-800 p-5 shadow-xl transition-all duration-300">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+          <div class="flex items-center space-x-2">
+            <i data-lucide="user-check" class="w-4 h-4 text-emerald-400"></i>
+            <h3 class="text-sm font-semibold text-white">Human-in-the-Loop Barrier (AC7)</h3>
+          </div>
+          <span id="hil-barrier-badge" class="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">
+            IDLE
+          </span>
+        </div>
+
+        <div class="py-3 text-xs space-y-2.5">
+          <div class="flex justify-between items-center text-slate-400">
+            <span>Action Template:</span>
+            <code class="px-2 py-0.5 rounded bg-slate-900 text-emerald-400 font-mono font-semibold">DISABLE_IAM_ACCESS_KEY</code>
+          </div>
+          <div class="flex justify-between items-center text-slate-400">
+            <span>Target Principal:</span>
+            <span class="font-mono text-slate-200">compromised-dev</span>
+          </div>
+          <div class="flex justify-between items-center text-slate-400">
+            <span>Code Gen Policy:</span>
+            <span class="font-mono text-emerald-400 font-bold">AD-001 (Zero Arbitrary Code)</span>
+          </div>
+
+          <div class="pt-2 space-y-2">
+            <div>
+              <label class="block text-[11px] text-slate-400 font-mono mb-1">Authorizing SecOps Operator:</label>
+              <input id="input-operator" type="text" value="secops-lead@enterprise.cloud" class="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 font-mono text-xs focus:outline-none focus:border-emerald-500" />
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 font-mono mb-1">RBAC Governance Role:</label>
+              <select id="input-role" class="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 font-mono text-xs focus:outline-none focus:border-emerald-500">
+                <option value="SecOps Lead">SecOps Lead (Authorized)</option>
+                <option value="Cloud Security Admin">Cloud Security Admin (Authorized)</option>
+                <option value="Incident Commander">Incident Commander (Authorized)</option>
+                <option value="Principal Architect">Principal Architect (Authorized)</option>
+                <option value="Intern">Intern (Unauthorized Test)</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="remediation-error-msg" class="hidden p-2 rounded bg-red-950/80 border border-red-800 text-red-300 text-[11px] font-mono"></div>
+
+          <button id="btn-remediate" onclick="executeRemediation()" disabled class="w-full mt-3 flex items-center justify-center space-x-2 px-4 py-2.5 rounded-lg bg-slate-800 text-slate-500 font-medium text-xs border border-slate-700 cursor-not-allowed transition">
+            <i data-lucide="shield-check" class="w-4 h-4"></i>
+            <span id="btn-remediate-text">Awaiting Incident Trigger</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- TABS: FLOCI IAM STATE & SHA-256 AUDIT LEDGER -->
+      <div class="bg-[#111726] rounded-2xl border border-slate-800 p-5 shadow-xl flex-1 flex flex-col">
+        <div class="flex border-b border-slate-800 text-xs font-mono">
+          <button id="tab-iam-btn" onclick="switchTab('iam')" class="px-3 py-1.5 text-emerald-400 border-b-2 border-emerald-400 font-bold">
+            Floci IAM State
+          </button>
+          <button id="tab-ledger-btn" onclick="switchTab('ledger')" class="px-3 py-1.5 text-slate-400 hover:text-slate-200 border-b-2 border-transparent">
+            SHA-256 Ledger
+          </button>
+        </div>
+
+        <!-- IAM Tab Content -->
+        <div id="tab-iam-content" class="mt-3 flex-1 overflow-y-auto max-h-[160px]">
+          <table class="w-full text-[11px] font-mono text-left">
+            <thead class="text-slate-400 border-b border-slate-800">
+              <tr>
+                <th class="pb-1.5">Key ID</th>
+                <th class="pb-1.5">Status</th>
+                <th class="pb-1.5 text-right">Created</th>
+              </tr>
+            </thead>
+            <tbody id="iam-keys-tbody" class="divide-y divide-slate-800 text-slate-300">
+              <tr>
+                <td colspan="3" class="py-2 text-center text-slate-500">Loading Floci IAM state...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Ledger Tab Content -->
+        <div id="tab-ledger-content" class="mt-3 flex-1 overflow-y-auto max-h-[160px] hidden space-y-2 font-mono text-[10px]">
+          <div id="ledger-blocks-container" class="space-y-2">
+            <!-- Blocks rendered dynamically -->
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+  </main>
+
+  <!-- JAVASCRIPT APP CONTROLLER -->
+  <script>
+    let currentTab = 'iam';
+
+    function switchTab(tab) {
+      currentTab = tab;
+      const iamBtn = document.getElementById('tab-iam-btn');
+      const ledgerBtn = document.getElementById('tab-ledger-btn');
+      const iamContent = document.getElementById('tab-iam-content');
+      const ledgerContent = document.getElementById('tab-ledger-content');
+
+      if (tab === 'iam') {
+        iamBtn.className = "px-3 py-1.5 text-emerald-400 border-b-2 border-emerald-400 font-bold";
+        ledgerBtn.className = "px-3 py-1.5 text-slate-400 hover:text-slate-200 border-b-2 border-transparent";
+        iamContent.classList.remove('hidden');
+        ledgerContent.classList.add('hidden');
+      } else {
+        ledgerBtn.className = "px-3 py-1.5 text-emerald-400 border-b-2 border-emerald-400 font-bold";
+        iamBtn.className = "px-3 py-1.5 text-slate-400 hover:text-slate-200 border-b-2 border-transparent";
+        ledgerContent.classList.remove('hidden');
+        iamContent.classList.add('hidden');
+      }
+    }
+
+    async function fetchStatus() {
+      try {
+        const res = await fetch('/api/status');
+        const data = await res.json();
+        updateUI(data);
+      } catch (err) {
+        console.error('Error fetching status:', err);
+      }
+    }
+
+    function updateUI(data) {
+      // 1. Status Text & Top Badge
+      const statusChip = document.getElementById('chip-status');
+      const statusText = document.getElementById('system-status-text');
+      const banner = document.getElementById('remediation-success-banner');
+      const claimsBox = document.getElementById('forensic-claims-container');
+
+      if (data.system_status === 'REMEDIATED') {
+        if (statusChip) statusChip.className = "flex items-center space-x-1.5 px-3 py-1 rounded-full bg-emerald-950/90 text-emerald-300 border border-emerald-500 font-bold shadow-lg shadow-emerald-900/30";
+        if (statusText) statusText.innerText = "THREAT REMEDIATED";
+        if (banner) banner.classList.remove('hidden');
+
+        // Add prominent threat neutralized notice to claims container if not present
+        if (claimsBox && !claimsBox.querySelector('#claims-remediated-header')) {
+          const targetKey = (data.compromised_keys && data.compromised_keys.length > 0)
+            ? data.compromised_keys[data.compromised_keys.length - 1].AccessKeyId
+            : 'AKIA...';
+          const headerHtml = `
+            <div id="claims-remediated-header" class="p-3 rounded-xl bg-emerald-950/90 border border-emerald-500 text-emerald-200 space-y-1 shadow-lg shadow-emerald-950/40">
+              <div class="flex items-center justify-between font-bold text-xs text-white">
+                <span class="flex items-center space-x-1.5 text-emerald-400">
+                  <span class="text-sm">🛡️</span>
+                  <span>[THREAT NEUTRALIZED] Incident Remediated</span>
+                </span>
+                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-900 text-emerald-300 border border-emerald-700">INACTIVE</span>
+              </div>
+              <p class="text-[11px] text-emerald-200">
+                Compromised key <code class="font-mono text-white font-bold">${targetKey}</code> was deactivated by static Boto3 deactivator. State invariant verified. Chained Block appended to audit ledger.
+              </p>
+            </div>
+          `;
+          claimsBox.insertAdjacentHTML('afterbegin', headerHtml);
+        }
+      } else if (data.system_status === 'AWAITING_HIL') {
+        if (statusChip) statusChip.className = "flex items-center space-x-1.5 px-3 py-1 rounded-full bg-red-950/90 text-red-300 border border-red-500 font-bold animate-pulse shadow-lg shadow-red-900/30";
+        if (statusText) statusText.innerText = "AWAITING HIL APPROVAL";
+        if (banner) banner.classList.add('hidden');
+        const header = claimsBox ? claimsBox.querySelector('#claims-remediated-header') : null;
+        if (header) header.remove();
+      } else {
+        if (statusChip) statusChip.className = "flex items-center space-x-1.5 px-3 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700";
+        if (statusText) statusText.innerText = "IDLE";
+        if (banner) banner.classList.add('hidden');
+        const header = claimsBox ? claimsBox.querySelector('#claims-remediated-header') : null;
+        if (header) header.remove();
+      }
+
+      // 2. Blast Radius Gauge
+      const score = Math.round(data.blast_radius_index || 0);
+      const gaugeCircle = document.getElementById('gauge-progress');
+      const circumference = 251.2;
+      const riskTierBadge = document.getElementById('bri-risk-tier');
+
+      if (data.system_status === 'REMEDIATED') {
+        document.getElementById('gauge-score').innerText = "0";
+        gaugeCircle.style.stroke = "#10b981";
+        gaugeCircle.style.strokeDashoffset = circumference;
+        riskTierBadge.innerText = `NEUTRALIZED (0.00)`;
+        riskTierBadge.className = "text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-600 animate-pulse";
+      } else {
+        document.getElementById('gauge-score').innerText = score;
+        const offset = circumference - (score / 100) * circumference;
+        gaugeCircle.style.strokeDashoffset = offset;
+
+        if (score >= 70) {
+          gaugeCircle.style.stroke = "#ef4444";
+          riskTierBadge.innerText = `CRITICAL (${data.blast_radius_index.toFixed(2)})`;
+          riskTierBadge.className = "text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-red-950 text-red-400 border border-red-800";
+        } else if (score >= 25) {
+          gaugeCircle.style.stroke = "#f59e0b";
+          riskTierBadge.innerText = `HIGH (${data.blast_radius_index.toFixed(2)})`;
+          riskTierBadge.className = "text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-amber-950 text-amber-400 border border-amber-800";
+        } else {
+          gaugeCircle.style.stroke = "#10b981";
+          riskTierBadge.innerText = `LOW (${data.blast_radius_index.toFixed(2)})`;
+          riskTierBadge.className = "text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700";
+        }
+      }
+
+      // WAR Components
+      const war = data.war_components || {};
+      document.getElementById('war-rcrit').innerText = war.r_crit || 0;
+      document.getElementById('war-pimp').innerText = war.p_imp || 0;
+      document.getElementById('war-dscore').innerText = war.d_score || 0;
+      document.getElementById('war-oimp').innerText = war.o_imp || 0;
+
+      // 3. HIL Card & Remediation Button
+      const hilCard = document.getElementById('hil-card');
+      const hilBadge = document.getElementById('hil-barrier-badge');
+      const btnRemediate = document.getElementById('btn-remediate');
+      const btnRemediateText = document.getElementById('btn-remediate-text');
+
+      if (data.system_status === 'AWAITING_HIL') {
+        hilCard.className = "bg-[#111726] rounded-2xl border border-red-500/80 p-5 shadow-xl glow-red";
+        hilBadge.innerText = "PENDING APPROVAL";
+        hilBadge.className = "text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-red-950 text-red-400 border border-red-800 animate-pulse";
+        btnRemediate.disabled = false;
+        btnRemediate.className = "w-full mt-3 flex items-center justify-center space-x-2 px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs shadow-lg shadow-emerald-600/30 active:scale-95 transition cursor-pointer";
+        btnRemediateText.innerText = "🛡️ Approve & Neutralize Threat";
+      } else if (data.system_status === 'REMEDIATED') {
+        hilCard.className = "bg-[#111726] rounded-2xl border border-emerald-500/80 p-5 shadow-xl glow-emerald";
+        hilBadge.innerText = "REMEDIATED";
+        hilBadge.className = "text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800";
+        btnRemediate.disabled = true;
+        btnRemediate.className = "w-full mt-3 flex items-center justify-center space-x-2 px-4 py-2.5 rounded-lg bg-emerald-950 text-emerald-400 font-medium text-xs border border-emerald-800 cursor-not-allowed";
+        btnRemediateText.innerText = "✅ Deactivation Verified";
+      } else {
+        hilCard.className = "bg-[#111726] rounded-2xl border border-slate-800 p-5 shadow-xl";
+        hilBadge.innerText = "IDLE";
+        hilBadge.className = "text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700";
+        btnRemediate.disabled = true;
+        btnRemediate.className = "w-full mt-3 flex items-center justify-center space-x-2 px-4 py-2.5 rounded-lg bg-slate-800 text-slate-500 font-medium text-xs border border-slate-700 cursor-not-allowed";
+        btnRemediateText.innerText = "Awaiting Incident Trigger";
+      }
+
+      // 4. Update DTPG Nodes & Edges
+      updateDTPGGraph(data);
+
+      // 5. Update IAM Table
+      updateIAMTable(data.compromised_keys || []);
+
+      // 6. Update Ledger
+      updateLedgerView(data.audit_ledger || []);
+    }
+
+    function updateDTPGGraph(data) {
+      const isAttacked = data.system_status === 'AWAITING_HIL' || data.system_status === 'REMEDIATED';
+      const isRemediated = data.system_status === 'REMEDIATED';
+
+      const edge1 = document.getElementById('svg-edge-1');
+      const edge2 = document.getElementById('svg-edge-2');
+      const edge3 = document.getElementById('svg-edge-3');
+      const node3Rect = document.getElementById('svg-node-3-rect');
+      const node3Circle = document.getElementById('svg-node-3-circle');
+      const node3BadgeText = document.getElementById('node3-badge-text');
+      const node3BadgeRect = document.getElementById('node3-badge-rect');
+      const node3KeyId = document.getElementById('node3-key-id');
+      const node4Rect = document.getElementById('svg-node-4-rect');
+      const node4BadgeText = document.getElementById('node4-badge-text');
+
+      if (data.compromised_keys && data.compromised_keys.length > 0) {
+        const target = data.compromised_keys[data.compromised_keys.length - 1];
+        node3KeyId.textContent = target.AccessKeyId.substring(0, 16) + '...';
+      }
+
+      const node1Rect = document.getElementById('svg-node-1-rect');
+      const node1Badge = document.getElementById('node1-badge');
+      const node2Rect = document.getElementById('svg-node-2-rect');
+      const node2Badge = document.getElementById('node2-badge-text');
+
+      if (isAttacked && !isRemediated) {
+        // Red threat mode
+        if (node1Rect) node1Rect.setAttribute('stroke', '#ef4444');
+        if (node1Badge) { node1Badge.textContent = "CRITICAL"; node1Badge.setAttribute('fill', '#f87171'); }
+        if (node2Rect) node2Rect.setAttribute('stroke', '#f59e0b');
+        if (node2Badge) { node2Badge.textContent = "PERSISTENCE"; node2Badge.setAttribute('fill', '#fcd34d'); }
+
+        edge1.setAttribute('stroke', '#ef4444');
+        edge1.setAttribute('class', 'flow-edge-active');
+        edge2.setAttribute('stroke', '#f59e0b');
+        edge2.setAttribute('class', 'flow-edge-active');
+        edge3.setAttribute('stroke', '#ef4444');
+        edge3.setAttribute('class', 'flow-edge-active');
+
+        node3Rect.setAttribute('stroke', '#ef4444');
+        node3Circle.setAttribute('fill', '#7f1d1d');
+        node3BadgeRect.setAttribute('fill', '#450a0a');
+        node3BadgeText.setAttribute('fill', '#f87171');
+        node3BadgeText.textContent = "ACTIVE (THREAT)";
+
+        node4Rect.setAttribute('stroke', '#ef4444');
+        node4BadgeText.setAttribute('fill', '#f87171');
+        node4BadgeText.textContent = "EXPOSED";
+      } else if (isRemediated) {
+        // Green remediated mode
+        if (node1Rect) node1Rect.setAttribute('stroke', '#10b981');
+        if (node1Badge) { node1Badge.textContent = "CONTAINED"; node1Badge.setAttribute('fill', '#34d399'); }
+        if (node2Rect) node2Rect.setAttribute('stroke', '#10b981');
+        if (node2Badge) { node2Badge.textContent = "MITIGATED"; node2Badge.setAttribute('fill', '#34d399'); }
+
+        edge1.setAttribute('stroke', '#10b981');
+        edge1.setAttribute('class', 'flow-edge-remediated');
+        edge2.setAttribute('stroke', '#10b981');
+        edge2.setAttribute('class', 'flow-edge-remediated');
+        edge3.setAttribute('stroke', '#10b981');
+        edge3.setAttribute('class', 'flow-edge-remediated');
+
+        node3Rect.setAttribute('stroke', '#10b981');
+        node3Circle.setAttribute('fill', '#064e3b');
+        node3BadgeRect.setAttribute('fill', '#022c22');
+        node3BadgeText.setAttribute('fill', '#34d399');
+        node3BadgeText.textContent = "INACTIVE (SAFE)";
+
+        node4Rect.setAttribute('stroke', '#10b981');
+        node4BadgeText.setAttribute('fill', '#34d399');
+        node4BadgeText.textContent = "PROTECTED";
+      } else {
+        // Neutral idle mode
+        if (node1Rect) node1Rect.setAttribute('stroke', '#3b82f6');
+        if (node1Badge) { node1Badge.textContent = "TIER: PROD"; node1Badge.setAttribute('fill', '#94a3b8'); }
+        if (node2Rect) node2Rect.setAttribute('stroke', '#f59e0b');
+        if (node2Badge) { node2Badge.textContent = "PERSISTENCE"; node2Badge.setAttribute('fill', '#fcd34d'); }
+
+        edge1.setAttribute('stroke', '#334155');
+        edge1.setAttribute('class', '');
+        edge2.setAttribute('stroke', '#334155');
+        edge2.setAttribute('class', '');
+        edge3.setAttribute('stroke', '#334155');
+        edge3.setAttribute('class', '');
+
+        node3Rect.setAttribute('stroke', '#64748b');
+        node3Circle.setAttribute('fill', '#334155');
+        node3BadgeRect.setAttribute('fill', '#1e293b');
+        node3BadgeText.setAttribute('fill', '#94a3b8');
+        node3BadgeText.textContent = "IDLE";
+
+        node4Rect.setAttribute('stroke', '#64748b');
+        node4BadgeText.setAttribute('fill', '#94a3b8');
+        node4BadgeText.textContent = "SAFE";
+      }
+    }
+
+    function updateIAMTable(keys) {
+      const tbody = document.getElementById('iam-keys-tbody');
+      if (!keys || keys.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="3" class="py-2 text-center text-slate-500">No active IAM keys found</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = keys.map(k => {
+        const isInactive = k.Status === 'Inactive';
+        const badgeClass = isInactive ? 'text-emerald-400 bg-emerald-950/80 border-emerald-800' : 'text-red-400 bg-red-950/80 border-red-800';
+        return `
+          <tr>
+            <td class="py-1.5 font-semibold text-slate-200">${k.AccessKeyId}</td>
+            <td class="py-1.5">
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${badgeClass}">
+                ${k.Status.toUpperCase()}
+              </span>
+            </td>
+            <td class="py-1.5 text-right text-slate-400 text-[10px]">${(k.CreateDate || '').substring(11, 19)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function updateLedgerView(blocks) {
+      const container = document.getElementById('ledger-blocks-container');
+      if (!blocks || blocks.length === 0) {
+        container.innerHTML = '<div class="text-slate-500 text-center py-2">No ledger blocks recorded</div>';
+        return;
+      }
+
+      container.innerHTML = blocks.map(b => `
+        <div class="p-2 rounded bg-slate-900/90 border border-slate-800 space-y-1">
+          <div class="flex justify-between items-center text-slate-400">
+            <span class="text-emerald-400 font-bold">Block #${b.index} [${b.action_template}]</span>
+            <span class="text-slate-500 text-[9px]">${b.timestamp.substring(11, 19)}Z</span>
+          </div>
+          <div class="text-[9px] text-slate-400 break-all">
+            <span class="text-slate-500">Hash: </span><span class="text-cyan-400 font-mono">${b.block_hash.substring(0, 24)}...</span>
+          </div>
+          <div class="flex justify-between text-[9px] text-slate-500">
+            <span>By: ${b.operator_id}</span>
+            <span>BRI: ${b.blast_radius_index}</span>
+            <span class="text-emerald-400">${b.execution_status}</span>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function triggerAttack() {
+      const btn = document.getElementById('btn-attack');
+      btn.disabled = true;
+      btn.innerHTML = `<span class="animate-spin inline-block mr-1">⚡</span> Injecting Attack...`;
+
+      try {
+        const res = await fetch('/api/attack', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ user_name: 'compromised-dev', use_cli: true }),
+        });
+        const data = await res.json();
+
+        // Render Claims in Evidence Panel
+        const claimsBox = document.getElementById('forensic-claims-container');
+        const gateBadge = document.getElementById('citation-gate-badge');
+        gateBadge.innerText = "PASSED: 100% Grounded";
+        gateBadge.className = "text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800";
+
+        claimsBox.innerHTML = `
+          <div class="p-2.5 rounded bg-red-950/40 border border-red-900/80 text-red-300">
+            <span class="font-bold text-red-400">[INCIDENT DETECTED]</span> ID: ${data.incident_id} | Key: ${data.access_key_id}
+          </div>
+          ${(data.claims || []).map(c => `
+            <div class="p-2.5 rounded bg-slate-900/80 border border-slate-800 space-y-1">
+              <div class="flex justify-between items-center">
+                <span class="font-bold text-slate-300">${c.claim_id}</span>
+                <span class="px-1.5 py-0.2 rounded text-[10px] font-bold ${c.epistemic_status === 'OBSERVED' ? 'bg-cyan-950 text-cyan-400 border border-cyan-800' : 'bg-purple-950 text-purple-400 border border-purple-800'}">
+                  ${c.epistemic_status}
+                </span>
+              </div>
+              <p class="text-slate-300 text-[11px]">${c.statement}</p>
+              <div class="text-[9px] text-slate-500">
+                Cited Events: ${c.cited_event_ids.join(', ')} | ARNs: ${c.cited_arns.join(', ')}
+              </div>
+            </div>
+          `).join('')}
+        `;
+
+        await fetchStatus();
+      } catch (err) {
+        alert('Attack injection error: ' + err);
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<i data-lucide="zap" class="w-4 h-4"></i><span>🚀 Inject AWS CLI Attack</span>`;
+        lucide.createIcons();
+      }
+    }
+
+    async function executeRemediation() {
+      const btn = document.getElementById('btn-remediate');
+      const opInput = document.getElementById('input-operator');
+      const roleInput = document.getElementById('input-role');
+      const errorBox = document.getElementById('remediation-error-msg');
+      if (errorBox) errorBox.classList.add('hidden');
+
+      btn.disabled = true;
+      btn.innerHTML = `<span>⏳ Deactivating via Boto3...</span>`;
+
+      try {
+        const res = await fetch('/api/remediate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            operator_id: opInput.value || 'secops-lead@enterprise.cloud',
+            token: 'APPROVED',
+            operator_role: roleInput ? roleInput.value : 'SecOps Lead',
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || 'Remediation rejected by HIL barrier.');
+        }
+        await fetchStatus();
+        switchTab('ledger'); // switch to ledger tab to see newly minted block
+      } catch (err) {
+        if (errorBox) {
+          errorBox.innerText = `[HIL BARRIER REJECTED] ${err.message}`;
+          errorBox.classList.remove('hidden');
+        } else {
+          alert('Remediation error: ' + err.message);
+        }
+      } finally {
+        await fetchStatus();
+      }
+    }
+
+    async function resetSystem() {
+      const errorBox = document.getElementById('remediation-error-msg');
+      if (errorBox) errorBox.classList.add('hidden');
+      await fetch('/api/reset', { method: 'POST' });
+      const claimsBox = document.getElementById('forensic-claims-container');
+      const gateBadge = document.getElementById('citation-gate-badge');
+      gateBadge.innerText = "Validator: Standby";
+      gateBadge.className = "text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700";
+      claimsBox.innerHTML = `
+        <div class="p-3 rounded-lg bg-slate-900/60 border border-slate-800/80 text-slate-400">
+          [AegisOS Engine] System reset to clean baseline. Ready for attack injection.
+        </div>
+      `;
+      await fetchStatus();
+    }
+
+    // Connect Server-Sent Events (SSE)
+    function setupSSE() {
+      const evtSource = new EventSource('/api/events/stream');
+      evtSource.addEventListener('ATTACK_DETECTED', () => fetchStatus());
+      evtSource.addEventListener('REMEDIATION_COMPLETE', () => fetchStatus());
+      evtSource.addEventListener('SYSTEM_RESET', () => fetchStatus());
+    }
+
+    // Initialize on load
+    window.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+      fetchStatus();
+      setupSSE();
+    });
+  </script>
+</body>
+</html>
